@@ -83,7 +83,6 @@ col1, col2 = st.columns([1.4, 1])
 with col1:
     st.subheader(f"Spatial Distribution: {selected_crop} ({selected_month_name} 2024)")
     m = leafmap.Map(center=[38.68, -121.90], zoom=10)
-    m.add_basemap("CartoDB.Positron")
 
     folium.raster_layers.ImageOverlay(
         image=img_data_url,
@@ -128,3 +127,5 @@ with col2:
     ax.legend()
     ax.grid(axis="y", linestyle="--", alpha=0.5)
     st.pyplot(fig)
+
+st.markdown("Explore the charts below for additional visualizations of NDVI distribution for Rice, Tomatoes, and Almonds")
