@@ -128,4 +128,19 @@ with col2:
     ax.grid(axis="y", linestyle="--", alpha=0.5)
     st.pyplot(fig)
 
-st.markdown("Explore the charts below for additional visualizations of NDVI distribution for Rice, Tomatoes, and Almonds.")
+
+st.divider()
+st.header("Explore the charts below for additional visualizations of NDVI distribution for Rice, Tomatoes, and Almonds.")
+
+st.image(
+    "ndvi_monthly_means_by_crop.png",
+    caption="Monthly Mean NDVI across Rice, Tomatoes, and Almonds (April–September 2024).",
+    use_container_width=True,
+)
+
+st.image(
+    "ndvi_boxplots.png",
+    caption="Distribution of 30m NDVI pixel values by crop type and month.",
+    use_container_width=True,
+)
+
