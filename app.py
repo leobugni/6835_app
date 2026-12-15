@@ -128,4 +128,4 @@ with col2:
     ax.grid(axis="y", linestyle="--", alpha=0.5)
     st.pyplot(fig)
 
-st.markdown("Explore the charts below for additional visualizations of NDVI distribution for Rice, Tomatoes, and Almonds")
+st.markdown("Explore the charts below for additional visualizations of NDVI distribution for Rice, Tomatoes, and Almonds.")
