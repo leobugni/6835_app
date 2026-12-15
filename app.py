@@ -1,4 +1,9 @@
+import base64
+import io
+import folium
 import leafmap.foliumap as leafmap
+import matplotlib.cm as cm
+import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
 import rioxarray
@@ -10,8 +15,8 @@ st.title("Seasonal 2024 Crop NDVI Explorer — Yolo County, CA")
 st.markdown(
     "Explore how Sentinel-2 **Normalized Difference Vegetation Index (NDVI)** "
     "varies across **Rice, Tomatoes, and Almonds** from April to September 2024. "
-    "Use the sidebar controls to filter by crop type and month."
-    "View the spatial distribution on the left, and the quantitative distribution on the right."
+    "Use the sidebar controls to filter by crop type and month. View the spatial "
+    "distribution on the left, and the quantitative distribution on the right."
 )
 
 # --- Sidebar Controls ---
@@ -36,28 +41,41 @@ selected_month_name = st.sidebar.select_slider(
 )
 selected_month = month_map[selected_month_name]
 
-# --- Load & Cache Rasters ---
+
+# --- Load, Mask & Render Raster to Transparent PNG Overlay ---
 @st.cache_data
-def load_and_mask_raster(month, crop_id):
-  cdl = rioxarray.open_rasterio("yolo_cdl_30m.tif", masked=True).squeeze()
-  cdl = cdl.where(cdl > 0).rio.reproject("EPSG:4326")
+def prepare_crop_overlay(month, crop_id):
+    cdl = rioxarray.open_rasterio("yolo_cdl_30m.tif", masked=True).squeeze()
+    cdl = cdl.where(cdl > 0).rio.reproject("EPSG:4326")
 
-  ndvi = rioxarray.open_rasterio(
-      f"yolo_ndvi_30m_{month}.tif", masked=True
-  ).squeeze()
-  ndvi_matched = ndvi.rio.reproject_match(cdl)
-  masked_ndvi = ndvi_matched.where(cdl == crop_id)
+    ndvi = rioxarray.open_rasterio(f"yolo_ndvi_30m_{month}.tif", masked=True).squeeze()
+    ndvi_matched = ndvi.rio.reproject_match(cdl)
+    masked_ndvi = ndvi_matched.where(cdl == crop_id)
 
-  # Unique filename per crop + month prevents tile caching bugs
-  temp_tif = f"temp_ndvi_{crop_id}_{month}.tif"
-  masked_ndvi.rio.to_raster(temp_tif)
+    # Geographic bounds for Folium ImageOverlay: [[south, west], [north, east]]
+    west, south, east, north = masked_ndvi.rio.bounds()
+    bounds = [[south, west], [north, east]]
 
-  vals = masked_ndvi.values.flatten()
-  valid_vals = vals[~np.isnan(vals)]
-  return temp_tif, valid_vals
+    # Convert 2D NDVI array to RGBA image with transparent NaNs
+    arr = masked_ndvi.values
+    norm = mcolors.Normalize(vmin=0.0, vmax=1.0, clip=True)
+    cmap = plt.get_cmap("RdYlGn")
+    rgba = cmap(norm(np.nan_to_num(arr, nan=0.0)))
+    rgba[np.isnan(arr), 3] = 0.0  # Make non-crop/nodata pixels 100% transparent
+
+    # Encode RGBA array as base64 PNG data URL
+    buf = io.BytesIO()
+    plt.imsave(buf, rgba, format="png")
+    buf.seek(0)
+    img_b64 = base64.b64encode(buf.read()).decode("utf-8")
+    img_url = f"data:image/png;base64,{img_b64}"
+
+    # Extract valid 1D pixel array for statistics/histogram
+    valid_vals = arr[~np.isnan(arr)]
+    return img_url, bounds, valid_vals
 
 
-temp_tif_path, valid_pixels = load_and_mask_raster(selected_month, crop_val)
+img_data_url, raster_bounds, valid_pixels = prepare_crop_overlay(selected_month, crop_val)
 
 # --- Layout: Map on Left, Stats & Histogram on Right ---
 col1, col2 = st.columns([1.4, 1])
@@ -65,13 +83,17 @@ col1, col2 = st.columns([1.4, 1])
 with col1:
     st.subheader(f"Spatial Distribution: {selected_crop} ({selected_month_name} 2024)")
     m = leafmap.Map(center=[38.68, -121.90], zoom=10)
-    m.add_raster(
-        temp_tif_path,
-        colormap="RdYlGn",
-        vmin=0.0,
-        vmax=1.0,
-        layer_name=f"{selected_crop} NDVI ({selected_month_name} 2024)",
-    )
+    m.add_basemap("CartoDB.Positron")
+
+    folium.raster_layers.ImageOverlay(
+        image=img_data_url,
+        bounds=raster_bounds,
+        opacity=0.9,
+        name=f"{selected_crop} NDVI ({selected_month_name} 2024)",
+        interactive=True,
+        zindex=1,
+    ).add_to(m)
+
     m.add_colorbar(
         colors=["#a50026", "#f46d43", "#fee08b", "#a6d96a", "#006837"],
         vmin=0.0,
@@ -81,7 +103,7 @@ with col1:
     m.to_streamlit(height=520)
 
 with col2:
-    st.subheader(f"Pixel Distribution: {selected_crop} ({selected_month_name} 2024)")
+    st.subheader(f"Pixel Distribution: {selected_crop} ({selected_month_name})")
 
     # Summary Metrics
     m1, m2, m3 = st.columns(3)
@@ -92,7 +114,13 @@ with col2:
     # Histogram of Pixel Values
     fig, ax = plt.subplots(figsize=(6, 4))
     ax.hist(valid_pixels, bins=40, range=(0, 1), color="#2b5c8f", edgecolor="black", alpha=0.85)
-    ax.axvline(np.mean(valid_pixels), color="red", linestyle="--", linewidth=1.5, label=f"Mean: {np.mean(valid_pixels):.2f}")
+    ax.axvline(
+        np.mean(valid_pixels),
+        color="red",
+        linestyle="--",
+        linewidth=1.5,
+        label=f"Mean: {np.mean(valid_pixels):.2f}",
+    )
     ax.set_title(f"{selected_crop} NDVI Distribution — {selected_month_name} 2024", fontweight="bold")
     ax.set_xlabel("NDVI Value")
     ax.set_ylabel("Pixel Count (30m pixels)")
